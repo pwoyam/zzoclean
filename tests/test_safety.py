@@ -35,6 +35,8 @@ class PosixSafetyTests(unittest.TestCase):
             self.assertDenied(path, profile="cleaner")
 
     def test_darwin_temp_dir_allowed_but_other_var_paths_blocked(self):
+        if os.name == "nt":
+            self.skipTest("macOS POSIX /var/folders paths are not used on a Windows host")
         # macOS puts per-user temp dirs (tempfile.gettempdir) under /var/folders
         self.policy.check_delete(
             "/var/folders/ab/xyz/T/home/Library/Caches/app/cache.bin",
