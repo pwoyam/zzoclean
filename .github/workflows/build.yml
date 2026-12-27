@@ -1,0 +1,42 @@
+# Draft workflow kept outside the repository (the GitHub App token used for the
+# initial push has no `workflows` permission). Copy to .github/workflows/build.yml
+# and push with a token that can write workflows.
+name: Build app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            artifact: zzoClean-macos
+            path: dist/zzoClean.app
+          - os: windows-latest
+            artifact: zzoClean-windows
+            path: dist/zzoclean
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build with PyInstaller
+        run: pyinstaller zzoclean.spec --noconfirm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
