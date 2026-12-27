@@ -34,6 +34,23 @@ class PosixSafetyTests(unittest.TestCase):
                      "/Users/pouya/Library/Caches"]:
             self.assertDenied(path, profile="cleaner")
 
+    def test_darwin_temp_dir_allowed_but_other_var_paths_blocked(self):
+        # macOS puts per-user temp dirs (tempfile.gettempdir) under /var/folders
+        self.policy.check_delete(
+            "/var/folders/ab/xyz/T/home/Library/Caches/app/cache.bin",
+            allowed_root="/var/folders/ab/xyz/T/home/Library/Caches", profile="cleaner")
+        self.policy.check_delete(
+            "/private/var/folders/ab/xyz/T/home/Library/Logs/app.log",
+            allowed_root="/private/var/folders/ab/xyz/T/home/Library/Logs", profile="cleaner")
+        # the /var/folders root itself and real system locations stay protected
+        for path in ["/var/folders", "/var/folders2/x", "/var/db/x",
+                     "/private/var/db/x", "/var/log/system.log", "/private/var/root/x"]:
+            self.assertDenied(path, profile="cleaner")
+        # contents of the temp root can be previewed, removing the root cannot
+        self.policy.check_target_root("/var/folders", "contents")
+        with self.assertRaises(UnsafePathError):
+            self.policy.check_target_root("/var/folders", "tree")
+
     def test_allows_cache_children_and_trash(self):
         ok = self.policy.check_delete(
             "/Users/pouya/Library/Caches/com.example.app/cache.db",

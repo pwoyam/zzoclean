@@ -1,6 +1,3 @@
-# Draft workflow kept outside the repository (the GitHub App token used for the
-# initial push has no `workflows` permission). Copy to .github/workflows/tests.yml
-# and push with a token that can write workflows.
 name: Tests
 
 on:
@@ -16,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.9", "3.12"]
+        python-version: ["3.11", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

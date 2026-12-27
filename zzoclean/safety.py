@@ -71,6 +71,11 @@ _POSIX_SYSTEM_HARD = [
     "/cores", "/Volumes", "/Network",
 ]
 
+# macOS puts per-user temporary directories (tempfile.gettempdir()) under
+# ``/var/folders``.  That subtree is safe to clean, while the rest of ``/var``
+# (``/var/db``, ``/var/log``, ...) stays hard-protected.
+_DARWIN_TEMP_ROOTS = ("/var/folders", "/private/var/folders")
+
 
 def _env(env: dict, key: str, default: str) -> str:
     for k, v in env.items():
@@ -103,7 +108,12 @@ class SafetyPolicy:
             p = "win32"
         self.platform = p
         self.windows = p == "win32"
-        self.mod = ntpath if self.windows else posixpath
+        # Path syntax follows the host too: cross-platform tests emulate macOS
+        # with real temporary directories, which are drive paths on a Windows
+        # host, so Windows-style paths must stay valid there.
+        self.host_windows = os.name == "nt"
+        self.nt_paths = self.windows or self.host_windows
+        self.mod = ntpath if self.nt_paths else posixpath
         self.env = dict(env or {})
         self.case_insensitive = self.windows
 
@@ -176,6 +186,9 @@ class SafetyPolicy:
                 self.mod.join(lib, "Containers"),
                 "/private", "/private/tmp", "/tmp",
             ]
+            if p == "darwin":
+                # Contents may be cleaned, but never remove the temp root itself.
+                self.protected_roots.extend(_DARWIN_TEMP_ROOTS)
 
         self.system_hard = [self.normalize(p) for p in self.system_hard]
         self.user_data = [self.normalize(p) for p in self.user_data]
@@ -222,13 +235,13 @@ class SafetyPolicy:
             if stripped and not re.match(r"^[A-Za-z]:$", stripped):
                 s = stripped
             elif stripped:
-                s = stripped + ("\\" if self.windows else "/")
+                s = stripped + ("\\" if self.nt_paths else "/")
         if self.case_insensitive:
             s = s.lower()
         return s
 
     def is_absolute(self, path: str) -> bool:
-        if self.windows:
+        if self.nt_paths:
             low = path.lower()
             return (
                 bool(re.match(r"^[a-z]:[\\/]", low))
@@ -241,7 +254,7 @@ class SafetyPolicy:
         p = self.normalize(path)
         if p in ("/", "\\"):
             return True
-        return bool(self.windows and re.match(r"^[a-z]:[\\/]?$", p))
+        return bool(self.nt_paths and re.match(r"^[a-z]:[\\/]?$", p, re.IGNORECASE))
 
     def is_within(self, child: str, parent: str) -> bool:
         """True if *child* equals *parent* or lives inside it."""
@@ -250,7 +263,7 @@ class SafetyPolicy:
             return False
         if c == p:
             return True
-        sep = "\\" if self.windows else "/"
+        sep = "\\" if self.nt_paths else "/"
         prefix = p if p.endswith(sep) else p + sep
         return c.startswith(prefix)
 
@@ -265,10 +278,26 @@ class SafetyPolicy:
 
     # ------------------------------------------------------------ queries ---
 
+    def _is_darwin_temp(self, path: str) -> bool:
+        """True for macOS's per-user temporary tree (``/var/folders``)."""
+        if self.platform != "darwin" or self.nt_paths:
+            return False
+        p = self.normalize(path)
+        for root in _DARWIN_TEMP_ROOTS:
+            if p == root or p.startswith(root + "/"):
+                return True
+        return False
+
+    def _matches_hard_root(self, path: str, root: str) -> bool:
+        if (self.platform == "darwin" and root in ("/var", "/private/var")
+                and self._is_darwin_temp(path)):
+            return False
+        return self.is_within(path, root)
+
     def is_hard_protected(self, path: str) -> bool:
         """True if *path* is inside (or equals) a hard-protected location."""
         p = self.normalize(path)
-        return self.is_inside_any(p, self.hard_protected)
+        return any(self._matches_hard_root(p, r) for r in self.hard_protected)
 
     def is_credentials(self, path: str) -> bool:
         p = self.normalize(path)
@@ -276,7 +305,7 @@ class SafetyPolicy:
 
     def is_system(self, path: str) -> bool:
         p = self.normalize(path)
-        return self.is_inside_any(p, self.system_hard)
+        return any(self._matches_hard_root(p, r) for r in self.system_hard)
 
     def is_user_data(self, path: str) -> bool:
         p = self.normalize(path)
